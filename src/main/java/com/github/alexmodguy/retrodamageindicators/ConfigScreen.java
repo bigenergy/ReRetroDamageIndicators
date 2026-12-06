@@ -30,9 +30,25 @@ public class ConfigScreen {
                 .setDefaultValue(100.0).setMin(3.0).setMax(10000.0)
                 .setSaveConsumer(v -> Config.INSTANCE.maxDistance.set(v)).build());
 
+        hud.addEntry(eb.startBooleanToggle(Component.literal("See Through Grass & Plants"), Config.INSTANCE.hudSeeThroughPassableBlocks.get())
+                .setDefaultValue(true)
+                .setTooltip(Component.literal("Target entities behind blocks you can walk through, like grass, flowers or torches."))
+                .setSaveConsumer(v -> Config.INSTANCE.hudSeeThroughPassableBlocks.set(v)).build());
+
         hud.addEntry(eb.startDoubleField(Component.literal("Background Opacity"), Config.INSTANCE.hudIndicatorBackgroundOpacity.get())
                 .setDefaultValue(0.75).setMin(0.0).setMax(1.0)
                 .setSaveConsumer(v -> Config.INSTANCE.hudIndicatorBackgroundOpacity.set(v)).build());
+
+        hud.addEntry(eb.startEnumSelector(Component.literal("Theme"), HudTheme.class, Config.INSTANCE.hudTheme.get())
+                .setDefaultValue(HudTheme.GOLD)
+                .setEnumNameProvider(theme -> Component.literal(((HudTheme) theme).displayName()))
+                .setTooltip(Component.literal("Color theme of the indicator frame. Custom uses the color below."))
+                .setSaveConsumer(v -> Config.INSTANCE.hudTheme.set(v)).build());
+
+        hud.addEntry(eb.startColorField(Component.literal("Custom Theme Color"), Config.INSTANCE.hudThemeCustomColor.get())
+                .setDefaultValue(0xFF4A4A)
+                .setTooltip(Component.literal("Frame color used when the theme is set to Custom."))
+                .setSaveConsumer(v -> Config.INSTANCE.hudThemeCustomColor.set(v)).build());
 
         hud.addEntry(eb.startBooleanToggle(Component.literal("Align Left"), Config.INSTANCE.hudIndicatorAlignLeft.get())
                 .setDefaultValue(true)

@@ -28,6 +28,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.projectile.ProjectileUtil;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
@@ -45,6 +46,8 @@ public class RetroDamageIndicatorsClient implements ClientModInitializer {
     public static final Logger LOGGER = LogUtils.getLogger();
 
     private static final ResourceLocation DAMAGE_INDICATOR_TEXTURE = ResourceLocation.fromNamespaceAndPath(MODID, "textures/gui/damage_indicator.png");
+    private static final ResourceLocation DAMAGE_INDICATOR_BASE_TEXTURE = ResourceLocation.fromNamespaceAndPath(MODID, "textures/gui/damage_indicator_base.png");
+    private static final ResourceLocation DAMAGE_INDICATOR_FRAME_TEXTURE = ResourceLocation.fromNamespaceAndPath(MODID, "textures/gui/damage_indicator_frame.png");
     private static final ResourceLocation DAMAGE_INDICATOR_BACKGROUND_TEXTURE = ResourceLocation.fromNamespaceAndPath(MODID, "textures/gui/damage_indicator_background.png");
     private static final ResourceLocation DAMAGE_INDICATOR_HEALTH_TEXTURE = ResourceLocation.fromNamespaceAndPath(MODID, "textures/gui/damage_indicator_health.png");
     private static final Quaternionf ENTITY_ROTATION = (new Quaternionf()).rotationXYZ((float) Math.toRadians(30), (float) Math.toRadians(130), (float) Math.PI);
@@ -148,7 +151,7 @@ public class RetroDamageIndicatorsClient implements ClientModInitializer {
 
         RenderSystem.enableBlend();
         RenderSystem.blendFuncSeparate(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA, GlStateManager.SourceFactor.ZERO, GlStateManager.DestFactor.ONE);
-        guiGraphics.blit(DAMAGE_INDICATOR_TEXTURE, 0, 0, 50, 0, 0, 208, 78, 256, 256);
+        renderForeground(guiGraphics);
         RenderSystem.disableBlend();
         RenderSystem.defaultBlendFunc();
         RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
@@ -249,6 +252,29 @@ public class RetroDamageIndicatorsClient implements ClientModInitializer {
         return renderScale;
     }
 
+    private static void renderForeground(GuiGraphics guiGraphics) {
+        HudTheme theme = Config.INSTANCE.hudTheme.get();
+        if (theme.isOriginal()) {
+            guiGraphics.blit(DAMAGE_INDICATOR_TEXTURE, 0, 0, 50, 0, 0, 208, 78, 256, 256);
+            return;
+        }
+        guiGraphics.blit(DAMAGE_INDICATOR_BASE_TEXTURE, 0, 0, 50, 0, 0, 208, 78, 256, 256);
+        int color = theme.frameColor();
+        RenderSystem.setShaderColor(((color >> 16) & 0xFF) / 255.0F, ((color >> 8) & 0xFF) / 255.0F, (color & 0xFF) / 255.0F, 1.0F);
+        guiGraphics.blit(DAMAGE_INDICATOR_FRAME_TEXTURE, 0, 0, 50, 0, 0, 208, 78, 256, 256);
+        RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
+    }
+
+    private static HitResult pickBlock(Entity cameraEntity, double maxDistance, float partialTick) {
+        if (!Config.INSTANCE.hudSeeThroughPassableBlocks.get()) {
+            return cameraEntity.pick(maxDistance, partialTick, false);
+        }
+        // COLLIDER ignores blocks without a collision shape (grass, flowers, torches...), so entities behind them can still be targeted
+        Vec3 eyePosition = cameraEntity.getEyePosition(partialTick);
+        Vec3 end = eyePosition.add(cameraEntity.getViewVector(partialTick).scale(maxDistance));
+        return cameraEntity.level().clip(new ClipContext(eyePosition, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, cameraEntity));
+    }
+
     private static void onClientTick(Minecraft client) {
         if (client.cameraEntity == null) {
             activeDamageTexts.clear();
@@ -256,9 +282,11 @@ public class RetroDamageIndicatorsClient implements ClientModInitializer {
         }
         Entity cameraEntity = client.cameraEntity;
         double maxPickDistance = Config.INSTANCE.maxDistance.get();
-        double pickDistance = maxPickDistance;
-        Vec3 vec3 = cameraEntity.getEyePosition(client.getTimer().getGameTimeDeltaPartialTick(true));
-        HitResult hitResult = cameraEntity.pick(pickDistance, client.getTimer().getGameTimeDeltaPartialTick(true), false);
+        // squared, because it is compared against squared distances below
+        double pickDistance = maxPickDistance * maxPickDistance;
+        float partialTick = client.getTimer().getGameTimeDeltaPartialTick(true);
+        Vec3 vec3 = cameraEntity.getEyePosition(partialTick);
+        HitResult hitResult = pickBlock(cameraEntity, maxPickDistance, partialTick);
         LivingEntity found = null;
         if (hitResult != null && hitResult.getType() != HitResult.Type.MISS) {
             pickDistance = hitResult.getLocation().distanceToSqr(vec3);
