@@ -27,6 +27,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.projectile.ProjectileUtil;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
@@ -43,6 +44,8 @@ public class RetroDamageIndicatorsClient implements ClientModInitializer {
     public static final Logger LOGGER = LogUtils.getLogger();
 
     private static final Identifier DAMAGE_INDICATOR_TEXTURE = Identifier.fromNamespaceAndPath(MODID, "textures/gui/damage_indicator.png");
+    private static final Identifier DAMAGE_INDICATOR_BASE_TEXTURE = Identifier.fromNamespaceAndPath(MODID, "textures/gui/damage_indicator_base.png");
+    private static final Identifier DAMAGE_INDICATOR_FRAME_TEXTURE = Identifier.fromNamespaceAndPath(MODID, "textures/gui/damage_indicator_frame.png");
     private static final Identifier DAMAGE_INDICATOR_BACKGROUND_TEXTURE = Identifier.fromNamespaceAndPath(MODID, "textures/gui/damage_indicator_background.png");
     private static final Identifier DAMAGE_INDICATOR_HEALTH_TEXTURE = Identifier.fromNamespaceAndPath(MODID, "textures/gui/damage_indicator_health.png");
     private static LivingEntity damageIndicatorEntity;
@@ -62,7 +65,7 @@ public class RetroDamageIndicatorsClient implements ClientModInitializer {
                 Identifier.fromNamespaceAndPath(MODID, "damage_indicator"),
                 (HudElement) RetroDamageIndicatorsClient::onHudRender);
         ClientTickEvents.END_CLIENT_TICK.register(RetroDamageIndicatorsClient::onClientTick);
-        LevelRenderEvents.AFTER_SOLID_FEATURES.register(RetroDamageIndicatorsClient::onWorldRender);
+        LevelRenderEvents.COLLECT_SUBMITS.register(RetroDamageIndicatorsClient::onWorldRender);
     }
 
     public static float roundHealth(float entityHealth) {
@@ -162,7 +165,7 @@ public class RetroDamageIndicatorsClient implements ClientModInitializer {
 
         int bgColor = ((int)(backgroundOpacity * 255) << 24) | 0xFFFFFF;
         guiGraphics.blit(RenderPipelines.GUI_TEXTURED, DAMAGE_INDICATOR_BACKGROUND_TEXTURE, 0, 0, 0, 0, 208, 78, 256, 256, bgColor);
-        guiGraphics.blit(RenderPipelines.GUI_TEXTURED, DAMAGE_INDICATOR_TEXTURE, 0, 0, 0, 0, 208, 78, 256, 256);
+        renderForeground(guiGraphics);
 
         int relativeMobTypeX = 5;
         int relativeMobTypeY = 55;
@@ -242,6 +245,26 @@ public class RetroDamageIndicatorsClient implements ClientModInitializer {
         pose.popMatrix();
     }
 
+    private static void renderForeground(GuiGraphicsExtractor guiGraphics) {
+        HudTheme theme = Config.INSTANCE.hudTheme.get();
+        if (theme.isOriginal()) {
+            guiGraphics.blit(RenderPipelines.GUI_TEXTURED, DAMAGE_INDICATOR_TEXTURE, 0, 0, 0, 0, 208, 78, 256, 256);
+            return;
+        }
+        guiGraphics.blit(RenderPipelines.GUI_TEXTURED, DAMAGE_INDICATOR_BASE_TEXTURE, 0, 0, 0, 0, 208, 78, 256, 256);
+        guiGraphics.blit(RenderPipelines.GUI_TEXTURED, DAMAGE_INDICATOR_FRAME_TEXTURE, 0, 0, 0, 0, 208, 78, 256, 256, 0xFF000000 | theme.frameColor());
+    }
+
+    private static HitResult pickBlock(Entity cameraEntity, double maxDistance, float partialTick) {
+        if (!Config.INSTANCE.hudSeeThroughPassableBlocks.get()) {
+            return cameraEntity.pick(maxDistance, partialTick, false);
+        }
+        // COLLIDER ignores blocks without a collision shape (grass, flowers, torches...), so entities behind them can still be targeted
+        Vec3 eyePosition = cameraEntity.getEyePosition(partialTick);
+        Vec3 end = eyePosition.add(cameraEntity.getViewVector(partialTick).scale(maxDistance));
+        return cameraEntity.level().clip(new ClipContext(eyePosition, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, cameraEntity));
+    }
+
     private static void onClientTick(Minecraft client) {
         if (client.getCameraEntity() == null) {
             activeDamageTexts.clear();
@@ -249,9 +272,11 @@ public class RetroDamageIndicatorsClient implements ClientModInitializer {
         }
         Entity cameraEntity = client.getCameraEntity();
         double maxPickDistance = Config.INSTANCE.maxDistance.get();
-        double pickDistance = maxPickDistance;
-        Vec3 vec3 = cameraEntity.getEyePosition(client.getDeltaTracker().getGameTimeDeltaPartialTick(true));
-        HitResult hitResult = cameraEntity.pick(pickDistance, client.getDeltaTracker().getGameTimeDeltaPartialTick(true), false);
+        // squared, because it is compared against squared distances below
+        double pickDistance = maxPickDistance * maxPickDistance;
+        float partialTick = client.getDeltaTracker().getGameTimeDeltaPartialTick(true);
+        Vec3 vec3 = cameraEntity.getEyePosition(partialTick);
+        HitResult hitResult = pickBlock(cameraEntity, maxPickDistance, partialTick);
         LivingEntity found = null;
         if (hitResult != null && hitResult.getType() != HitResult.Type.MISS) {
             pickDistance = hitResult.getLocation().distanceToSqr(vec3);
@@ -316,12 +341,12 @@ public class RetroDamageIndicatorsClient implements ClientModInitializer {
     private static void onWorldRender(LevelRenderContext context) {
         if (activeDamageTexts.isEmpty() || !Config.INSTANCE.damageParticlesEnabled.get()) return;
 
-        PoseStack poseStack = context.poseStack();
-        if (poseStack == null) return;
-        SubmitNodeCollector collector = context.submitNodeCollector();
         CameraRenderState cameraState = context.levelState().cameraRenderState;
+        PoseStack poseStack = context.poseStack();
+        SubmitNodeCollector collector = context.submitNodeCollector();
         Vec3 cameraPos = cameraState.pos;
         Quaternionf cameraRotation = cameraState.orientation;
+        boolean outline = Config.INSTANCE.damageParticleOutline.get();
 
         for (DamageText dt : activeDamageTexts) {
             float lifeRatio = 1.0f - (float) dt.age / dt.maxAge;
@@ -330,14 +355,15 @@ public class RetroDamageIndicatorsClient implements ClientModInitializer {
 
             poseStack.pushPose();
             poseStack.translate(dt.x - cameraPos.x, dt.y - cameraPos.y, dt.z - cameraPos.z);
-            poseStack.mulPose(cameraRotation);
-            poseStack.mulPose(Axis.ZP.rotationDegrees(180.0F));
+            poseStack.rotate(cameraRotation);
+            poseStack.rotateDegrees(Axis.ZP, 180.0F);
             poseStack.scale(dtScale, dtScale, dtScale);
 
             float textX = -Minecraft.getInstance().font.width(dt.text) / 2f;
-            int outlineColor = Config.INSTANCE.damageParticleOutline.get() ? dt.colorOutline : 0;
+            // submitText(pose, x, y, text, dropShadow, displayMode, lightCoords, color, backgroundColor, outlineColor)
             collector.submitText(poseStack, textX, 0f, dt.text.getVisualOrderText(), false,
-                    Font.DisplayMode.SEE_THROUGH, 0, dt.color, 15728880, outlineColor);
+                    outline ? Font.DisplayMode.NORMAL : Font.DisplayMode.SEE_THROUGH,
+                    15728880, dt.color, 0, outline ? dt.colorOutline : 0);
             poseStack.popPose();
         }
     }
