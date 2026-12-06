@@ -7,8 +7,8 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
-import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.effect.MobEffectInstance;
@@ -16,13 +16,14 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.projectile.ProjectileUtil;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RenderGuiLayerEvent;
-import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
+import net.neoforged.neoforge.client.event.SubmitCustomGeometryEvent;
 import net.neoforged.neoforge.client.gui.VanillaGuiLayers;
 import java.util.ArrayList;
 import java.util.List;
@@ -53,6 +54,8 @@ public class RetroDamageIndicators {
     public static final Logger LOGGER = LogUtils.getLogger();
 
     private static final Identifier DAMAGE_INDICATOR_TEXTURE = Identifier.fromNamespaceAndPath(MODID, "textures/gui/damage_indicator.png");
+    private static final Identifier DAMAGE_INDICATOR_BASE_TEXTURE = Identifier.fromNamespaceAndPath(MODID, "textures/gui/damage_indicator_base.png");
+    private static final Identifier DAMAGE_INDICATOR_FRAME_TEXTURE = Identifier.fromNamespaceAndPath(MODID, "textures/gui/damage_indicator_frame.png");
     private static final Identifier DAMAGE_INDICATOR_BACKGROUND_TEXTURE = Identifier.fromNamespaceAndPath(MODID, "textures/gui/damage_indicator_background.png");
     private static final Identifier DAMAGE_INDICATOR_HEALTH_TEXTURE = Identifier.fromNamespaceAndPath(MODID, "textures/gui/damage_indicator_health.png");
     private static LivingEntity damageIndicatorEntity;
@@ -94,8 +97,8 @@ public class RetroDamageIndicators {
             textStr = "" + (int) Math.abs(damage);
         }
         boolean heal = damage > 0;
-        int color = heal ? 0x00FF00 : 0xFF0000;
-        int colorOutline = heal ? 0x003300 : 0x330000;
+        int color = heal ? 0xFF00FF00 : 0xFFFF0000;
+        int colorOutline = heal ? 0xFF003300 : 0xFF330000;
         activeDamageTexts.add(new DamageText(x, y, z, Component.literal(textStr), color, colorOutline));
     }
 
@@ -185,7 +188,7 @@ public class RetroDamageIndicators {
                 event.getGuiGraphics().blit(RenderPipelines.GUI_TEXTURED, DAMAGE_INDICATOR_BACKGROUND_TEXTURE, 0, 0, 0, 0, 208, 78, 256, 256, bgColor);
 
                 // foreground render
-                event.getGuiGraphics().blit(RenderPipelines.GUI_TEXTURED, DAMAGE_INDICATOR_TEXTURE, 0, 0, 0, 0, 208, 78, 256, 256);
+                renderForeground(event.getGuiGraphics());
 
                 // mob type render
                 int relativeMobTypeX = 5;
@@ -274,14 +277,36 @@ public class RetroDamageIndicators {
         }
     }
 
+    private static void renderForeground(GuiGraphicsExtractor guiGraphics) {
+        HudTheme theme = Config.INSTANCE.hudTheme.get();
+        if (theme.isOriginal()) {
+            guiGraphics.blit(RenderPipelines.GUI_TEXTURED, DAMAGE_INDICATOR_TEXTURE, 0, 0, 0, 0, 208, 78, 256, 256);
+            return;
+        }
+        guiGraphics.blit(RenderPipelines.GUI_TEXTURED, DAMAGE_INDICATOR_BASE_TEXTURE, 0, 0, 0, 0, 208, 78, 256, 256);
+        guiGraphics.blit(RenderPipelines.GUI_TEXTURED, DAMAGE_INDICATOR_FRAME_TEXTURE, 0, 0, 0, 0, 208, 78, 256, 256, 0xFF000000 | theme.frameColor());
+    }
+
+    private static HitResult pickBlock(Entity cameraEntity, double maxDistance, float partialTick) {
+        if (!Config.INSTANCE.hudSeeThroughPassableBlocks.get()) {
+            return cameraEntity.pick(maxDistance, partialTick, false);
+        }
+        // COLLIDER ignores blocks without a collision shape (grass, flowers, torches...), so entities behind them can still be targeted
+        Vec3 eyePosition = cameraEntity.getEyePosition(partialTick);
+        Vec3 end = eyePosition.add(cameraEntity.getViewVector(partialTick).scale(maxDistance));
+        return cameraEntity.level().clip(new ClipContext(eyePosition, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, cameraEntity));
+    }
+
     @SubscribeEvent
     public static void onClientTick(ClientTickEvent.Post clientTickEvent) {
         if (Minecraft.getInstance().getCameraEntity() != null) {
             Entity cameraEntity = Minecraft.getInstance().getCameraEntity();
             double maxPickDistance = Config.INSTANCE.maxDistance.get();
-            double pickDistance = maxPickDistance;
-            Vec3 vec3 = cameraEntity.getEyePosition(Minecraft.getInstance().getDeltaTracker().getGameTimeDeltaPartialTick(true));
-            HitResult hitResult = cameraEntity.pick(pickDistance, Minecraft.getInstance().getDeltaTracker().getGameTimeDeltaPartialTick(true), false);
+            // squared, because it is compared against squared distances below
+            double pickDistance = maxPickDistance * maxPickDistance;
+            float partialTick = Minecraft.getInstance().getDeltaTracker().getGameTimeDeltaPartialTick(true);
+            Vec3 vec3 = cameraEntity.getEyePosition(partialTick);
+            HitResult hitResult = pickBlock(cameraEntity, maxPickDistance, partialTick);
             LivingEntity found = null;
             if (hitResult != null && hitResult.getType() != HitResult.Type.MISS) {
                 pickDistance = hitResult.getLocation().distanceToSqr(vec3);
@@ -356,14 +381,15 @@ public class RetroDamageIndicators {
     }
 
     @SubscribeEvent
-    public static void onRenderLevel(RenderLevelStageEvent.AfterOpaqueFeatures event) {
+    public static void onSubmitCustomGeometry(SubmitCustomGeometryEvent event) {
         if (activeDamageTexts.isEmpty() || !Config.INSTANCE.damageParticlesEnabled.get()) return;
 
         CameraRenderState cameraState = event.getLevelRenderState().cameraRenderState;
         PoseStack poseStack = event.getPoseStack();
-        MultiBufferSource.BufferSource bufferSource = Minecraft.getInstance().renderBuffers().bufferSource();
+        SubmitNodeCollector collector = event.getSubmitNodeCollector();
         Vec3 cameraPos = cameraState.pos;
         Quaternionf cameraRotation = cameraState.orientation;
+        boolean outline = Config.INSTANCE.damageParticleOutline.get();
 
         for (DamageText dt : activeDamageTexts) {
             float lifeRatio = 1.0f - (float) dt.age / dt.maxAge;
@@ -377,20 +403,12 @@ public class RetroDamageIndicators {
             poseStack.scale(dtScale, dtScale, dtScale);
 
             float textX = -Minecraft.getInstance().font.width(dt.text) / 2f;
-            if (Config.INSTANCE.damageParticleOutline.get()) {
-                Minecraft.getInstance().font.drawInBatch8xOutline(
-                        dt.text.getVisualOrderText(), textX, 0f,
-                        dt.color, dt.colorOutline,
-                        poseStack.last().pose(), bufferSource, 15728880);
-            } else {
-                Minecraft.getInstance().font.drawInBatch(
-                        dt.text.getVisualOrderText(), textX, 0f,
-                        dt.color, false, poseStack.last().pose(), bufferSource,
-                        Font.DisplayMode.SEE_THROUGH, 0, 15728880);
-            }
+            // submitText(pose, x, y, text, dropShadow, displayMode, lightCoords, color, backgroundColor, outlineColor)
+            collector.submitText(poseStack, textX, 0f, dt.text.getVisualOrderText(), false,
+                    outline ? Font.DisplayMode.NORMAL : Font.DisplayMode.SEE_THROUGH,
+                    15728880, dt.color, 0, outline ? dt.colorOutline : 0);
             poseStack.popPose();
         }
-        bufferSource.endBatch();
     }
 
     static class DamageText {
