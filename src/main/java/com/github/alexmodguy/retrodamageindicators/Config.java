@@ -11,6 +11,9 @@ public class Config {
     public final ModConfigSpec.BooleanValue damageParticleOutline;
     public final ModConfigSpec.BooleanValue hudIndicatorEnabled;
     public final ModConfigSpec.DoubleValue maxDistance;
+    public final ModConfigSpec.BooleanValue hudSeeThroughPassableBlocks;
+    public final ModConfigSpec.EnumValue<HudTheme> hudTheme;
+    public final ModConfigSpec.IntValue hudThemeCustomColor;
     public final ModConfigSpec.BooleanValue colorblindHealthBar;
     public final ModConfigSpec.BooleanValue healthDecimals;
     public final ModConfigSpec.BooleanValue healthSeperator;
@@ -44,12 +47,15 @@ public class Config {
         builder.push("hud-indicator");
         this.hudIndicatorEnabled = builder.comment("Whether the hud damage indicator is enabled.").translation("hud_indicator_enabled").define("hud_indicator_enabled", true);
         this.maxDistance = builder.comment("How far away (in blocks) entities can be to appear in the hud health indicator").translation("max_distance").defineInRange("max_distance", (double)100.0F, (double)3.0F, (double)10000.0F);
+        this.hudSeeThroughPassableBlocks = builder.comment("Whether the hud indicator can target entities behind blocks you can walk through, like grass, flowers or torches.").translation("hud_see_through_passable_blocks").define("hud_see_through_passable_blocks", true);
         this.colorblindHealthBar = builder.comment("Whether health appears with a more visible yellow/black scheme.").translation("colorblind_health_bar").define("colorblind_health_bar", false);
         this.healthDecimals = builder.comment("Whether health appears with a decimal point.").translation("health_decimals").define("health_decimals", true);
         this.healthSeperator = builder.comment("Whether health appears appears as a | (true) or / (false).").translation("health_separator").define("health_separator", true);
         this.hudLingerTime = builder.comment("How long after mousing over an entity the hud damage indicator remains on screen, in game ticks.").translation("hud_linger_time").defineInRange("hud_linger_time", 30, 0, 1200);
         this.hudIndicatorSize = builder.comment("The relative size of hud indicator.").translation("hud_indicator_size").defineInRange("hud_indicator_size", (double)0.75F, (double)0.0F, (double)10.0F);
         this.hudIndicatorBackgroundOpacity = builder.comment("How opaque the background of the hud indicator is.").translation("hud_indicator_background_opacity").defineInRange("hud_indicator_background_opacity", (double)0.75F, (double)0.0F, (double)10.0F);
+        this.hudTheme = builder.comment("Color theme of the hud indicator frame: GOLD, SILVER, RED, BLUE, GREEN, PURPLE, CYAN, PINK, DARK or CUSTOM.").translation("hud_theme").defineEnum("hud_theme", HudTheme.GOLD);
+        this.hudThemeCustomColor = builder.comment("Frame color used by the CUSTOM theme, as an RGB integer (e.g. 0xFF4A4A).").translation("hud_theme_custom_color").defineInRange("hud_theme_custom_color", 0xFF4A4A, 0x000000, 0xFFFFFF);
         this.hudIndicatorAlignLeft = builder.comment("True if the hud indicator appears on the left side of the screen, false for right.").translation("hud_indicator_align_left").define("hud_indicator_align_left", true);
         this.hudIndicatorAlignTop = builder.comment("True if the hud indicator appears on the top of the screen, false for bottom.").translation("hud_indicator_align_top").define("hud_indicator_align_top", true);
         this.hudIndicatorPositionX = builder.comment("How many pixels from the left side of the screen the hud indicator is.").translation("hud_indicator_position_x").defineInRange("hud_indicator_position_x", 10, Integer.MIN_VALUE, Integer.MAX_VALUE);

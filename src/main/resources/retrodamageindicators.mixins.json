@@ -3,7 +3,6 @@
   "package": "com.github.alexmodguy.retrodamageindicators.mixins",
   "compatibilityLevel": "JAVA_21",
   "target": "@env(DEFAULT)",
-  "refmap": "retrodamageindicators.refmap.json",
   "mixins": [
   ],
   "client": [
