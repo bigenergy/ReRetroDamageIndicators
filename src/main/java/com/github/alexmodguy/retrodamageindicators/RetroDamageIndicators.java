@@ -16,6 +16,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.projectile.ProjectileUtil;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
@@ -53,6 +54,8 @@ public class RetroDamageIndicators {
     public static final Logger LOGGER = LogUtils.getLogger();
 
     private static final Identifier DAMAGE_INDICATOR_TEXTURE = Identifier.fromNamespaceAndPath(MODID, "textures/gui/damage_indicator.png");
+    private static final Identifier DAMAGE_INDICATOR_BASE_TEXTURE = Identifier.fromNamespaceAndPath(MODID, "textures/gui/damage_indicator_base.png");
+    private static final Identifier DAMAGE_INDICATOR_FRAME_TEXTURE = Identifier.fromNamespaceAndPath(MODID, "textures/gui/damage_indicator_frame.png");
     private static final Identifier DAMAGE_INDICATOR_BACKGROUND_TEXTURE = Identifier.fromNamespaceAndPath(MODID, "textures/gui/damage_indicator_background.png");
     private static final Identifier DAMAGE_INDICATOR_HEALTH_TEXTURE = Identifier.fromNamespaceAndPath(MODID, "textures/gui/damage_indicator_health.png");
     private static LivingEntity damageIndicatorEntity;
@@ -94,8 +97,8 @@ public class RetroDamageIndicators {
             textStr = "" + (int) Math.abs(damage);
         }
         boolean heal = damage > 0;
-        int color = heal ? 0x00FF00 : 0xFF0000;
-        int colorOutline = heal ? 0x003300 : 0x330000;
+        int color = heal ? 0xFF00FF00 : 0xFFFF0000;
+        int colorOutline = heal ? 0xFF003300 : 0xFF330000;
         activeDamageTexts.add(new DamageText(x, y, z, Component.literal(textStr), color, colorOutline));
     }
 
@@ -179,7 +182,7 @@ public class RetroDamageIndicators {
                 event.getGuiGraphics().blit(RenderPipelines.GUI_TEXTURED, DAMAGE_INDICATOR_BACKGROUND_TEXTURE, 0, 0, 0, 0, 208, 78, 256, 256, bgColor);
 
                 // foreground render
-                event.getGuiGraphics().blit(RenderPipelines.GUI_TEXTURED, DAMAGE_INDICATOR_TEXTURE, 0, 0, 0, 0, 208, 78, 256, 256);
+                renderForeground(event.getGuiGraphics());
 
                 // mob type render
                 int relativeMobTypeX = 5;
@@ -268,14 +271,36 @@ public class RetroDamageIndicators {
         }
     }
 
+    private static void renderForeground(GuiGraphics guiGraphics) {
+        HudTheme theme = Config.INSTANCE.hudTheme.get();
+        if (theme.isOriginal()) {
+            guiGraphics.blit(RenderPipelines.GUI_TEXTURED, DAMAGE_INDICATOR_TEXTURE, 0, 0, 0, 0, 208, 78, 256, 256);
+            return;
+        }
+        guiGraphics.blit(RenderPipelines.GUI_TEXTURED, DAMAGE_INDICATOR_BASE_TEXTURE, 0, 0, 0, 0, 208, 78, 256, 256);
+        guiGraphics.blit(RenderPipelines.GUI_TEXTURED, DAMAGE_INDICATOR_FRAME_TEXTURE, 0, 0, 0, 0, 208, 78, 256, 256, 0xFF000000 | theme.frameColor());
+    }
+
+    private static HitResult pickBlock(Entity cameraEntity, double maxDistance, float partialTick) {
+        if (!Config.INSTANCE.hudSeeThroughPassableBlocks.get()) {
+            return cameraEntity.pick(maxDistance, partialTick, false);
+        }
+        // COLLIDER ignores blocks without a collision shape (grass, flowers, torches...), so entities behind them can still be targeted
+        Vec3 eyePosition = cameraEntity.getEyePosition(partialTick);
+        Vec3 end = eyePosition.add(cameraEntity.getViewVector(partialTick).scale(maxDistance));
+        return cameraEntity.level().clip(new ClipContext(eyePosition, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, cameraEntity));
+    }
+
     @SubscribeEvent
     public static void onClientTick(ClientTickEvent.Post clientTickEvent) {
         if (Minecraft.getInstance().getCameraEntity() != null) {
             Entity cameraEntity = Minecraft.getInstance().getCameraEntity();
             double maxPickDistance = Config.INSTANCE.maxDistance.get();
-            double pickDistance = maxPickDistance;
-            Vec3 vec3 = cameraEntity.getEyePosition(Minecraft.getInstance().getDeltaTracker().getGameTimeDeltaPartialTick(true));
-            HitResult hitResult = cameraEntity.pick(pickDistance, Minecraft.getInstance().getDeltaTracker().getGameTimeDeltaPartialTick(true), false);
+            // squared, because it is compared against squared distances below
+            double pickDistance = maxPickDistance * maxPickDistance;
+            float partialTick = Minecraft.getInstance().getDeltaTracker().getGameTimeDeltaPartialTick(true);
+            Vec3 vec3 = cameraEntity.getEyePosition(partialTick);
+            HitResult hitResult = pickBlock(cameraEntity, maxPickDistance, partialTick);
             LivingEntity found = null;
             if (hitResult != null && hitResult.getType() != HitResult.Type.MISS) {
                 pickDistance = hitResult.getLocation().distanceToSqr(vec3);
