@@ -27,6 +27,9 @@ public class Config {
     public final BoolValue damageParticleOutline = bool("damage_particle_outline", true);
     public final BoolValue hudIndicatorEnabled = bool("hud_indicator_enabled", true);
     public final DoubleValue maxDistance = dbl("max_distance", 100.0, 3.0, 10000.0);
+    public final BoolValue hudSeeThroughPassableBlocks = bool("hud_see_through_passable_blocks", true);
+    public final EnumValue<HudTheme> hudTheme = enumValue("hud_theme", HudTheme.GOLD);
+    public final IntValue hudThemeCustomColor = integer("hud_theme_custom_color", 0xFF4A4A, 0x000000, 0xFFFFFF);
     public final BoolValue colorblindHealthBar = bool("colorblind_health_bar", false);
     public final BoolValue healthDecimals = bool("health_decimals", true);
     public final BoolValue healthSeperator = bool("health_separator", true);
@@ -87,11 +90,21 @@ public class Config {
         public List<String> get() { return value; }
         public void set(List<String> v) { value = v; save(); }
     }
+    public class EnumValue<E extends Enum<E>> extends Entry<E> {
+        final Class<E> type;
+        EnumValue(String key, E def) { super(key, def, null); this.type = def.getDeclaringClass(); }
+        public E get() { return value; }
+        public void set(E v) { value = v; save(); }
+        void parse(String name) {
+            try { value = Enum.valueOf(type, name.toUpperCase(java.util.Locale.ROOT)); } catch (IllegalArgumentException ignored) { }
+        }
+    }
 
     private BoolValue bool(String k, boolean d) { BoolValue v = new BoolValue(k, d); ENTRIES.add(v); return v; }
     private IntValue integer(String k, int d, int mn, int mx) { IntValue v = new IntValue(k, d, mn, mx); ENTRIES.add(v); return v; }
     private DoubleValue dbl(String k, double d, double mn, double mx) { DoubleValue v = new DoubleValue(k, d, mn, mx); ENTRIES.add(v); return v; }
     private StringListValue stringList(String k, List<String> d) { StringListValue v = new StringListValue(k, d); ENTRIES.add(v); return v; }
+    private <E extends Enum<E>> EnumValue<E> enumValue(String k, E d) { EnumValue<E> v = new EnumValue<>(k, d); ENTRIES.add(v); return v; }
 
     public void load() {
         if (!Files.exists(CONFIG_PATH)) { save(); return; }
@@ -105,6 +118,7 @@ public class Config {
                 if (e instanceof BoolValue b) b.value = el.getAsBoolean();
                 else if (e instanceof IntValue i) i.value = Math.max(i.min, Math.min(i.max, el.getAsInt()));
                 else if (e instanceof DoubleValue d) d.value = Math.max(d.min, Math.min(d.max, el.getAsDouble()));
+                else if (e instanceof EnumValue<?> en) en.parse(el.getAsString());
                 else if (e instanceof StringListValue sl) {
                     List<String> list = new ArrayList<>();
                     el.getAsJsonArray().forEach(je -> list.add(je.getAsString()));
@@ -123,6 +137,7 @@ public class Config {
                 if (e instanceof BoolValue b) root.addProperty(e.key, b.value);
                 else if (e instanceof IntValue i) root.addProperty(e.key, i.value);
                 else if (e instanceof DoubleValue d) root.addProperty(e.key, d.value);
+                else if (e instanceof EnumValue<?> en) root.addProperty(e.key, en.value.name());
                 else if (e instanceof StringListValue sl) {
                     com.google.gson.JsonArray arr = new com.google.gson.JsonArray();
                     sl.value.forEach(arr::add);

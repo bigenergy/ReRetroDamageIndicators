@@ -17,6 +17,12 @@ repositories {
 			includeGroup "curse.maven"
 		}
 	}
+	maven {
+		url "https://maven.shedaniel.me/"
+		content {
+			includeGroup "me.shedaniel.cloth"
+		}
+	}
 }
 
 loom {
@@ -35,6 +41,8 @@ dependencies {
 
 	implementation "curse.maven:cloth-config-348521:8269699"
 	implementation "curse.maven:modmenu-308702:8302403"
+	// the curse jar of cloth config bundles basic-math but does not expose it for compilation (needed for the color picker)
+	compileOnly "me.shedaniel.cloth:basic-math:0.6.1"
 }
 
 processResources {
