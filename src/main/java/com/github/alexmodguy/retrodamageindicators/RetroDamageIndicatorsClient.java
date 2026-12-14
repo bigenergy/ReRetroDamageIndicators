@@ -68,6 +68,11 @@ public class RetroDamageIndicatorsClient implements ClientModInitializer {
         LevelRenderEvents.COLLECT_SUBMITS.register(RetroDamageIndicatorsClient::onWorldRender);
     }
 
+    /** Wraps the mod name in brackets, unless the name already has its own (e.g. "[Let's Do] Vinery"). */
+    private static String modSourceLabel(String modName) {
+        return modName.indexOf('[') >= 0 ? modName : "[" + modName + "]";
+    }
+
     public static float roundHealth(float entityHealth) {
         return (float) (Math.round(entityHealth * 5) / 5D);
     }
@@ -126,6 +131,10 @@ public class RetroDamageIndicatorsClient implements ClientModInitializer {
         pose.translate(xOffset, yOffset - 0.5F);
         pose.scale(scale, scale);
 
+        int bgColor = ((int)(backgroundOpacity * 255) << 24) | 0xFFFFFF;
+        guiGraphics.blit(RenderPipelines.GUI_TEXTURED, DAMAGE_INDICATOR_BACKGROUND_TEXTURE, 0, 0, 0, 0, 208, 78, 256, 256, bgColor);
+        renderForeground(guiGraphics);
+
         int scissorBox1MinX = 16;
         int scissorBox1MinY = 4;
         int scissorBox1MaxX = 73;
@@ -163,9 +172,8 @@ public class RetroDamageIndicatorsClient implements ClientModInitializer {
             pose.scale(scale, scale);
         }
 
-        int bgColor = ((int)(backgroundOpacity * 255) << 24) | 0xFFFFFF;
-        guiGraphics.blit(RenderPipelines.GUI_TEXTURED, DAMAGE_INDICATOR_BACKGROUND_TEXTURE, 0, 0, 0, 0, 208, 78, 256, 256, bgColor);
-        renderForeground(guiGraphics);
+        // the entity is drawn over the frame, so the corner it shares with the mob type box is redrawn on top
+        renderPortraitNotch(guiGraphics, bgColor);
 
         int relativeMobTypeX = 5;
         int relativeMobTypeY = 55;
@@ -220,7 +228,7 @@ public class RetroDamageIndicatorsClient implements ClientModInitializer {
         pose.popMatrix();
 
         if (Config.INSTANCE.showModSource.get() && !currentModSource.isEmpty()) {
-            Component modSourceComponent = Component.literal("[" + currentModSource + "]");
+            Component modSourceComponent = Component.literal(modSourceLabel(currentModSource));
             int modSourceWidth = Minecraft.getInstance().font.width(modSourceComponent);
             float maxScale = Config.INSTANCE.modSourceSize.get().floatValue();
             float modSourceScale = Math.min(110F / modSourceWidth, maxScale);
@@ -246,13 +254,23 @@ public class RetroDamageIndicatorsClient implements ClientModInitializer {
     }
 
     private static void renderForeground(GuiGraphicsExtractor guiGraphics) {
+        renderForegroundRegion(guiGraphics, 0, 0, 208, 78);
+    }
+
+    /** Redraws the corner of the portrait that overlaps the mob type box, so the entity stays behind its frame. */
+    private static void renderPortraitNotch(GuiGraphicsExtractor guiGraphics, int bgColor) {
+        guiGraphics.blit(RenderPipelines.GUI_TEXTURED, DAMAGE_INDICATOR_BACKGROUND_TEXTURE, 16, 50, 16, 50, 12, 12, 256, 256, bgColor);
+        renderForegroundRegion(guiGraphics, 16, 50, 12, 12);
+    }
+
+    private static void renderForegroundRegion(GuiGraphicsExtractor guiGraphics, int x, int y, int width, int height) {
         HudTheme theme = Config.INSTANCE.hudTheme.get();
         if (theme.isOriginal()) {
-            guiGraphics.blit(RenderPipelines.GUI_TEXTURED, DAMAGE_INDICATOR_TEXTURE, 0, 0, 0, 0, 208, 78, 256, 256);
+            guiGraphics.blit(RenderPipelines.GUI_TEXTURED, DAMAGE_INDICATOR_TEXTURE, x, y, x, y, width, height, 256, 256);
             return;
         }
-        guiGraphics.blit(RenderPipelines.GUI_TEXTURED, DAMAGE_INDICATOR_BASE_TEXTURE, 0, 0, 0, 0, 208, 78, 256, 256);
-        guiGraphics.blit(RenderPipelines.GUI_TEXTURED, DAMAGE_INDICATOR_FRAME_TEXTURE, 0, 0, 0, 0, 208, 78, 256, 256, 0xFF000000 | theme.frameColor());
+        guiGraphics.blit(RenderPipelines.GUI_TEXTURED, DAMAGE_INDICATOR_BASE_TEXTURE, x, y, x, y, width, height, 256, 256);
+        guiGraphics.blit(RenderPipelines.GUI_TEXTURED, DAMAGE_INDICATOR_FRAME_TEXTURE, x, y, x, y, width, height, 256, 256, 0xFF000000 | theme.frameColor());
     }
 
     private static HitResult pickBlock(Entity cameraEntity, double maxDistance, float partialTick) {
