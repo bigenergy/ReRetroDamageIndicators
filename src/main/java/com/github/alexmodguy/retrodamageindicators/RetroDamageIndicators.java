@@ -34,7 +34,6 @@ import java.util.List;
 import net.neoforged.neoforge.entity.PartEntity;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
-import org.joml.Vector3f;
 import org.slf4j.Logger;
 
 import com.mojang.logging.LogUtils;
@@ -86,6 +85,11 @@ public class RetroDamageIndicators {
     private void commonSetup(FMLCommonSetupEvent event) {
     }
 
+
+    /** Wraps the mod name in brackets, unless the name already has its own (e.g. "[Let's Do] Vinery"). */
+    private static String modSourceLabel(String modName) {
+        return modName.indexOf('[') >= 0 ? modName : "[" + modName + "]";
+    }
 
     public static float roundHealth(float entityHealth) {
         return (float) (Math.round(entityHealth * 5) / 5D);
@@ -277,7 +281,7 @@ public class RetroDamageIndicators {
 
                 //mod source text
                 if (Config.INSTANCE.showModSource.get() && !currentModSource.isEmpty()) {
-                    Component modSourceComponent = Component.literal("[" + currentModSource + "]");
+                    Component modSourceComponent = Component.literal(modSourceLabel(currentModSource));
                     int modSourceWidth = Minecraft.getInstance().font.width(modSourceComponent);
                     float maxScale = Config.INSTANCE.modSourceSize.get().floatValue();
                     float modSourceScale = Math.min(110F / modSourceWidth, maxScale);
@@ -456,9 +460,8 @@ public class RetroDamageIndicators {
         guiGraphics.pose().mulPose((new Matrix4f()).scaling(scale, scale, (-scale)));
         guiGraphics.pose().mulPose(rotation);
 
-        Vector3f light0 = new Vector3f(1, -1.0F, -1.0F).normalize();
-        Vector3f light1 = new Vector3f(-1, 1.0F, 1.0F).normalize();
-        RenderSystem.setShaderLights(light0, light1);
+        // same lights as the player model in the inventory screen
+        Lighting.setupForEntityInInventory();
         EntityRenderDispatcher entityrenderdispatcher = Minecraft.getInstance().getEntityRenderDispatcher();
         entityrenderdispatcher.setRenderShadow(false);
         if (renderModelOnly && entityrenderdispatcher.getRenderer(entity) instanceof LivingEntityRenderer livingEntityRenderer) {
