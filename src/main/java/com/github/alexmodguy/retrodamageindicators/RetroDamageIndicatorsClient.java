@@ -8,15 +8,17 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElement;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
-import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext;
+import net.fabricmc.fabric.api.client.rendering.v1.level.LevelSubmitContext;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.screens.inventory.InventoryScreen;
-import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.entity.EntityRenderer;
+import net.minecraft.client.renderer.entity.state.EntityRenderState;
+import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -25,6 +27,7 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.projectile.ProjectileUtil;
 import net.minecraft.world.level.ClipContext;
@@ -34,6 +37,7 @@ import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix3x2fStack;
 import org.joml.Quaternionf;
+import org.joml.Vector3f;
 import org.slf4j.Logger;
 
 import java.util.ArrayList;
@@ -95,7 +99,7 @@ public class RetroDamageIndicatorsClient implements ClientModInitializer {
         activeDamageTexts.add(new DamageText(x, y, z, Component.literal(textStr), color, colorOutline));
     }
 
-    private static void onHudRender(GuiGraphicsExtractor guiGraphics, net.minecraft.client.DeltaTracker tickCounter) {
+    private static void onHudRender(GuiGraphicsExtractor guiGraphics) {
         if (!Config.INSTANCE.hudIndicatorEnabled.get() || Minecraft.getInstance().gui.screen() != null) return;
         if (damageIndicatorEntity == null) return;
 
@@ -132,7 +136,7 @@ public class RetroDamageIndicatorsClient implements ClientModInitializer {
         pose.scale(scale, scale);
 
         int bgColor = ((int)(backgroundOpacity * 255) << 24) | 0xFFFFFF;
-        guiGraphics.blit(RenderPipelines.GUI_TEXTURED, DAMAGE_INDICATOR_BACKGROUND_TEXTURE, 0, 0, 0, 0, 208, 78, 256, 256, bgColor);
+        guiGraphics.blit(GuiPipeline.TEXTURED, DAMAGE_INDICATOR_BACKGROUND_TEXTURE, 0, 0, 0, 0, 208, 78, 256, 256, bgColor);
         renderForeground(guiGraphics);
 
         int scissorBox1MinX = 16;
@@ -153,18 +157,14 @@ public class RetroDamageIndicatorsClient implements ClientModInitializer {
             int absBoxX2 = xOffset + Math.round(scale * scissorBox1MaxX);
             int absBoxY2 = (int)(yOffset + scale * scissorBox2MaxY);
 
-            float centerX = (absBoxX1 + absBoxX2) / 2.0F;
-            float centerY = (absBoxY1 + absBoxY2) / 2.0F;
-            float mouseX = centerX + 17;
-            float mouseY = centerY - 12;
 
             pose.popMatrix();
             guiGraphics.enableScissor(absBoxX1, absBoxY1, absBoxX2, absBoxY2);
-            InventoryScreen.extractEntityInInventoryFollowsMouse(
+            renderPortraitEntity(
                     guiGraphics,
                     absBoxX1, absBoxY1, absBoxX2, absBoxY2,
                     renderScale, 0.0625F,
-                    mouseX, mouseY,
+                    PORTRAIT_X_ANGLE, PORTRAIT_Y_ANGLE,
                     damageIndicatorEntity);
             guiGraphics.disableScissor();
             pose.pushMatrix();
@@ -177,11 +177,11 @@ public class RetroDamageIndicatorsClient implements ClientModInitializer {
 
         int relativeMobTypeX = 5;
         int relativeMobTypeY = 55;
-        guiGraphics.blit(RenderPipelines.GUI_TEXTURED, currentMobType.getTexture(), relativeMobTypeX, relativeMobTypeY, 0, 0, 18, 18, 18, 18);
+        guiGraphics.blit(GuiPipeline.TEXTURED, currentMobType.getTexture(), relativeMobTypeX, relativeMobTypeY, 0, 0, 18, 18, 18, 18);
 
         int healthbarVOffset = Config.INSTANCE.colorblindHealthBar.get() ? 36 : 0;
-        guiGraphics.blit(RenderPipelines.GUI_TEXTURED, DAMAGE_INDICATOR_HEALTH_TEXTURE, relativeHealthbarX, relativeHealthbarY, 0, healthbarVOffset + 18, healthbarMaxWidth, healthbarHeight, 256, 256);
-        guiGraphics.blit(RenderPipelines.GUI_TEXTURED, DAMAGE_INDICATOR_HEALTH_TEXTURE, relativeHealthbarX, relativeHealthbarY, 0, healthbarVOffset, currentHealthbarWidth, healthbarHeight, 256, 256);
+        guiGraphics.blit(GuiPipeline.TEXTURED, DAMAGE_INDICATOR_HEALTH_TEXTURE, relativeHealthbarX, relativeHealthbarY, 0, healthbarVOffset + 18, healthbarMaxWidth, healthbarHeight, 256, 256);
+        guiGraphics.blit(GuiPipeline.TEXTURED, DAMAGE_INDICATOR_HEALTH_TEXTURE, relativeHealthbarX, relativeHealthbarY, 0, healthbarVOffset, currentHealthbarWidth, healthbarHeight, 256, 256);
 
         String healthText;
         float healthOffsetX = 136;
@@ -259,18 +259,43 @@ public class RetroDamageIndicatorsClient implements ClientModInitializer {
 
     /** Redraws the corner of the portrait that overlaps the mob type box, so the entity stays behind its frame. */
     private static void renderPortraitNotch(GuiGraphicsExtractor guiGraphics, int bgColor) {
-        guiGraphics.blit(RenderPipelines.GUI_TEXTURED, DAMAGE_INDICATOR_BACKGROUND_TEXTURE, 16, 50, 16, 50, 12, 12, 256, 256, bgColor);
+        guiGraphics.blit(GuiPipeline.TEXTURED, DAMAGE_INDICATOR_BACKGROUND_TEXTURE, 16, 50, 16, 50, 12, 12, 256, 256, bgColor);
         renderForegroundRegion(guiGraphics, 16, 50, 12, 12);
     }
 
     private static void renderForegroundRegion(GuiGraphicsExtractor guiGraphics, int x, int y, int width, int height) {
         HudTheme theme = Config.INSTANCE.hudTheme.get();
         if (theme.isOriginal()) {
-            guiGraphics.blit(RenderPipelines.GUI_TEXTURED, DAMAGE_INDICATOR_TEXTURE, x, y, x, y, width, height, 256, 256);
+            guiGraphics.blit(GuiPipeline.TEXTURED, DAMAGE_INDICATOR_TEXTURE, x, y, x, y, width, height, 256, 256);
             return;
         }
-        guiGraphics.blit(RenderPipelines.GUI_TEXTURED, DAMAGE_INDICATOR_BASE_TEXTURE, x, y, x, y, width, height, 256, 256);
-        guiGraphics.blit(RenderPipelines.GUI_TEXTURED, DAMAGE_INDICATOR_FRAME_TEXTURE, x, y, x, y, width, height, 256, 256, 0xFF000000 | theme.frameColor());
+        guiGraphics.blit(GuiPipeline.TEXTURED, DAMAGE_INDICATOR_BASE_TEXTURE, x, y, x, y, width, height, 256, 256);
+        guiGraphics.blit(GuiPipeline.TEXTURED, DAMAGE_INDICATOR_FRAME_TEXTURE, x, y, x, y, width, height, 256, 256, 0xFF000000 | theme.frameColor());
+    }
+
+    // portrait pose: slightly turned and looked at from above (same angles the inventory helper produced before 26.4)
+    private static final float PORTRAIT_X_ANGLE = (float) Math.atan(-17 / 40.0);
+    private static final float PORTRAIT_Y_ANGLE = (float) Math.atan(12 / 40.0);
+
+    /** Renders the entity into the given box, like the inventory player model but at fixed angles. */
+    private static void renderPortraitEntity(GuiGraphicsExtractor graphics, int x0, int y0, int x1, int y1, float size, float offsetY, float xAngle, float yAngle, Entity entity) {
+        EntityRenderer<? super Entity, ?> renderer = Minecraft.getInstance().getEntityRenderDispatcher().getRenderer(entity);
+        EntityRenderState renderState = renderer.createRenderState(entity, 1.0F);
+        renderState.shadowPieces.clear();
+        renderState.outlineColor = 0;
+        if (renderState instanceof LivingEntityRenderState living) {
+            living.boundingBoxWidth = living.boundingBoxWidth / living.scale;
+            living.boundingBoxHeight = living.boundingBoxHeight / living.scale;
+            living.eyeHeight = living.eyeHeight / living.scale;
+            living.scale = 1.0F;
+            living.bodyRot = 180.0F + xAngle * 20.0F;
+            living.yRot = xAngle * 20.0F;
+            living.xRot = living.pose != Pose.FALL_FLYING ? -yAngle * 20.0F : 0.0F;
+        }
+        Quaternionf xRotation = new Quaternionf().rotateX(yAngle * 20.0F * (float) (Math.PI / 180.0));
+        Quaternionf rotation = new Quaternionf().rotateZ((float) Math.PI).mul(xRotation);
+        Vector3f translation = new Vector3f(0.0F, renderState.boundingBoxHeight / 2.0F + offsetY, 0.0F);
+        graphics.entity(renderState, size, translation, rotation, xRotation, x0, y0, x1, y1);
     }
 
     private static HitResult pickBlock(Entity cameraEntity, double maxDistance, float partialTick) {
@@ -356,7 +381,7 @@ public class RetroDamageIndicatorsClient implements ClientModInitializer {
         }
     }
 
-    private static void onWorldRender(LevelRenderContext context) {
+    private static void onWorldRender(LevelSubmitContext context) {
         if (activeDamageTexts.isEmpty() || !Config.INSTANCE.damageParticlesEnabled.get()) return;
 
         CameraRenderState cameraState = context.levelState().cameraRenderState;
